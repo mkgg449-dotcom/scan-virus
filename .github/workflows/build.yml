@@ -5,16 +5,18 @@ on:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build
-        shell: cmd
+      - name: Install compiler
+        run: sudo apt-get update && sudo apt-get install -y mingw-w64
+
+      - name: Compile
         run: |
-          cl /EHsc /O2 /DUNICODE /D_UNICODE ProMaxAnalyzer.cpp /link /SUBSYSTEM:WINDOWS comctl32.lib comdlg32.lib winhttp.lib user32.lib gdi32.lib shell32.lib
+          x86_64-w64-mingw32-g++ ProMaxAnalyzer.cpp -o ProMaxAnalyzer.exe -std=c++17 -O2 -mwindows -municode -lcomctl32 -lcomdlg32 -lwinhttp -luser32 -lgdi32 -lshell32
 
       - name: Upload EXE
         uses: actions/upload-artifact@v4
