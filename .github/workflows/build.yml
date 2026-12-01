@@ -1,1 +1,27 @@
-cl /EHsc /O2 ProMaxAnalyzer_Full.cpp /link user32.lib gdi32.lib comctl32.lib comdlg32.lib shell32.lib winhttp.lib bcrypt.lib iphlpapi.lib ws2_32.lib /SUBSYSTEM:WINDOWS
+name: Build ProMax Analyzer
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup MSVC
+      uses: ilammy/msvc-dev-cmd@v1
+
+    - name: Compile
+      run: |
+        cl /EHsc /O2 ProMaxAnalyzer_Full.cpp /link user32.lib gdi32.lib comctl32.lib comdlg32.lib shell32.lib winhttp.lib bcrypt.lib iphlpapi.lib ws2_32.lib /SUBSYSTEM:WINDOWS
+
+    - name: Upload Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: ProMaxAnalyzer
+        path: ProMaxAnalyzer_Full.exe
