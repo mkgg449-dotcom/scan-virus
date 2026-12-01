@@ -1,5 +1,6 @@
 #define _WIN32_WINNT 0x0601
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -71,7 +72,7 @@ std::wstring ToWide(const std::string& s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
     if (n <= 0) return std::wstring(s.begin(), s.end());
     std::wstring w(n, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), w.data(), n);
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
     return w;
 }
 
@@ -79,7 +80,7 @@ std::string ToUTF8(const std::wstring& w) {
     if (w.empty()) return {};
     int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
     std::string s(n, '\0');
-    if (n) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), n, nullptr, nullptr);
+    if (n) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
     return s;
 }
 
@@ -197,7 +198,7 @@ struct PEInfo {
 
 bool RvaToOffset(const PEInfo& pe, DWORD rva, size_t& off) {
     for (const auto& s : pe.sects) {
-        DWORD span = std::max(s.virtualSize, s.rawSize);
+        DWORD span = (s.virtualSize > s.rawSize) ? s.virtualSize : s.rawSize;
         if (rva >= s.virtualAddress && (ULONGLONG)rva < (ULONGLONG)s.virtualAddress + span) {
             DWORD delta = rva - s.virtualAddress;
             if (delta >= s.rawSize) return false;
@@ -257,7 +258,6 @@ PEInfo ParsePE(const std::vector<BYTE>& b) {
     }
     pe.valid = true;
 
-    // Import Table (DLLs + Functions)
     size_t dd = opt + (pe.is64 ? 112 : 96);
     DWORD impRva = 0, impSize = 0;
     if (RangeOK(dd, 16, b.size())) { ReadAt(b, dd + 8, impRva); ReadAt(b, dd + 12, impSize); }
@@ -273,7 +273,6 @@ PEInfo ParsePE(const std::vector<BYTE>& b) {
                 auto dll = ReadCString(b, nameOff, 260);
                 if (!dll.empty()) pe.imports.insert(dll);
             }
-            // استخراج الدوال
             DWORD thunkRva = original ? original : first;
             size_t thunkOff = 0;
             if (thunkRva && RvaToOffset(pe, thunkRva, thunkOff)) {
@@ -353,7 +352,6 @@ std::wstring AnalyzeFile(const std::wstring& path) {
     r << L"الحجم: " << b.size() << L" بايت (" << std::fixed << std::setprecision(2) << (b.size() / 1024.0) << L" KB)\n";
     r << L"SHA-256: " << SHA256(b) << L"\n\n";
 
-    // PE Info
     r << L"--- معلومات PE ---\n";
     if (!pe.valid) {
         r << L"تعذر تحليل PE: " << pe.error << L"\n";
@@ -376,17 +374,14 @@ std::wstring AnalyzeFile(const std::wstring& path) {
         }
     }
 
-    // Imports
     r << L"\n--- Imports (DLLs) ---\n";
     if (pe.imports.empty()) r << L"لم يتم العثور على Imports.\n";
     else for (auto& dll : pe.imports) r << L"  - " << ToWide(dll) << L"\n";
 
-    // Functions
     r << L"\n--- Functions (APIs) ---\n";
     if (pe.functions.empty()) r << L"لم يتم العثور على دوال.\n";
     else for (auto& fn : pe.functions) r << L"  - " << ToWide(fn) << L"\n";
 
-    // Indicators
     r << L"\n--- مؤشرات مستخرجة ---\n";
     r << L"IPv4 صالح: " << ips.size() << L" | URLs: " << urls.size() << L" | نطاقات: " << domains.size() << L"\n";
     for (auto& ip : ips) {
@@ -396,7 +391,6 @@ std::wstring AnalyzeFile(const std::wstring& path) {
     for (auto& u : urls) r << L"  URL: " << ToWide(u) << L"\n";
     for (auto& d : domains) r << L"  Domain: " << ToWide(d) << L"\n";
 
-    // Risk Score
     r << L"\n--- التقييم النهائي ---\n";
     int score = 0;
     if (!pe.valid) score += 30;
@@ -415,7 +409,7 @@ std::wstring AnalyzeFile(const std::wstring& path) {
             score += 10; break;
         }
     }
-    score = std::min(score, 100);
+    score = (score > 100) ? 100 : score;
 
     if (score <= 20) r << L"✅ آمن (المؤشر: " << score << L"/100) - يمكنك تشغيله بثقة.\n";
     else if (score <= 60) r << L"🟡 مشبوه (المؤشر: " << score << L"/100) - كن حذراً.\n";
@@ -601,7 +595,7 @@ void OnAnalyze() {
 // ================= MAIN WINDOW =================
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
-        case WM_CREATE:
+        case WM_CREATE: {
             CreateWindowW(L"STATIC", L"أداة الفحص العميق (Pro Max Analyzer)", WS_CHILD | WS_VISIBLE | SS_CENTER, 10, 10, 580, 30, hwnd, nullptr, nullptr, nullptr);
             g_hEditPath = CreateWindowW(L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_READONLY | SS_LEFT, 10, 50, 450, 25, hwnd, nullptr, nullptr, nullptr);
             g_hBtnSelect = CreateWindowW(L"BUTTON", L"اختيار ملف...", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 470, 48, 120, 30, hwnd, (HMENU)101, nullptr, nullptr);
@@ -617,6 +611,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             DragAcceptFiles(hwnd, TRUE);
             return 0;
+        }
 
         case WM_DROPFILES: {
             HDROP drop = (HDROP)wp;
